@@ -16,7 +16,11 @@ COLORS = {
     "error_text": "#ffffff",
     "highlight_row": "#e8f5e9",
     "current_vib_header": "#4caf50",
-    "current_vib_text": "#2e7d32"
+    "current_vib_text": "#2e7d32",
+    "success_bg": "#e8f5e9",
+    "success_text": "#2e7d32",
+    "warning_bg": "#ffebee",
+    "warning_text": "#c62828"
 }
 
 # ... (Manter criar_campo_resultado, criar_tabela_resultado, exibir_mapa_visual, formatar_data IGUAIS) ...
@@ -221,4 +225,25 @@ def criar_tabela_arcanos(dados_arcanos):
                 spacing=30
             )
         ]
+    )
+    
+def criar_chip_validacao(label, status_ok, valor_texto=""):
+    """Cria uma caixinha verde ou vermelha indicando status."""
+    bg = COLORS["success_bg"] if status_ok else COLORS["warning_bg"]
+    color = COLORS["success_text"] if status_ok else COLORS["warning_text"]
+    icon = "check_circle" if status_ok else "cancel"
+    
+    return ft.Container(
+        bgcolor=bg,
+        padding=ft.padding.symmetric(horizontal=10, vertical=5),
+        border_radius=15,
+        content=ft.Row(
+            spacing=5,
+            tight=True, # Ajusta ao conteúdo
+            controls=[
+                ft.Icon(name=icon, color=color, size=16),
+                ft.Text(f"{label}: {valor_texto if valor_texto else ('OK' if status_ok else 'Inválido')}", 
+                       color=color, size=12, weight="bold")
+            ]
+        )
     )

@@ -13,6 +13,7 @@ from components import (
     criar_tabela_harmonia_comparativa,
     criar_piramide_visual,
     criar_tabela_arcanos,
+    criar_chip_validacao,
     COLORS # Importando as cores
 )
 
@@ -40,6 +41,7 @@ from calculo.harmonia import calcular_harmonia, reduzir_para_base_harmonia
 from calculo.arcanos import calcular_arcanos_transito
 from calculo.piramide import gerar_piramide, encontrar_sequencias, obter_arcano_piramide
 from calculo.tabelaNumerologica import get_descricao_arcano
+from calculo.assinatura import analisar_assinatura, gerar_assinaturas_automaticas
 
 def main(page: ft.Page):
     page.title = "Numeris - Sistema de Numerologia"
@@ -49,6 +51,7 @@ def main(page: ft.Page):
     # --- VARIÁVEIS GLOBAIS DE CAMPOS (Para acesso entre funções) ---
     # Definimos aqui para que o modal de Nome Social possa atualizar este campo específico
     res_nome_social = criar_campo_resultado("Nome Social", "")
+    res_assinatura = criar_campo_resultado("Assinatura do Poder", "") # <--- NOVO CAMPO GLOBAL
     
     # --- ÁREA DE CONTEÚDO PRINCIPAL ---
     container_tela_principal = ft.Column(
@@ -212,12 +215,13 @@ def main(page: ft.Page):
                 page.update()
 
         dlg_social = ft.AlertDialog(
-            title=ft.Text("Criar Nome Social", color="white"), # Título branco
-            bgcolor="#333333", # Fundo ESCURO conforme pedido
-            # Tamanho grande
+            title=ft.Text("Criar Nome Social", color="white"),
+            bgcolor="#333333", 
             content=ft.Container(
-                width=1000, height=600,
+                width=1000, 
+                height=600, # Altura fixa do modal
                 padding=10,
+                # CORREÇÃO AQUI: scroll="auto" permite rolar todo o conteúdo se o card for grande
                 content=ft.Column([
                     txt_nome_social,
                     ft.Divider(height=20, color="transparent"),
@@ -228,12 +232,12 @@ def main(page: ft.Page):
                             content=ft.Column([container_piramide_preview], scroll="auto"),
                             expand=True,
                             alignment=ft.alignment.top_center,
-                            height=500
+                            # Altura removida/ajustada para deixar o conteúdo fluir
                         ),
                         # Direita: Card Fixo
                         container_arcano_card
                     ], expand=True, alignment=ft.MainAxisAlignment.START, vertical_alignment=ft.CrossAxisAlignment.START)
-                ])
+                ], scroll="auto") # <--- ESTE SCROLL SALVA O CONTEÚDO CORTADO
             ),
             actions=[
                 ft.TextButton("CANCELAR", on_click=lambda e: page.close(dlg_social), style=ft.ButtonStyle(color="grey")),
@@ -354,8 +358,8 @@ def main(page: ft.Page):
             ])
             linha_final = ft.Row(controls=[
                 criar_campo_resultado("Cores Favoráveis", val_cores),
-                res_nome_social, # <-- CAMPO ATUALIZADO PELO MODAL NOME SOCIAL
-                criar_campo_resultado("Arcano Taro", ""),
+                res_nome_social, # Nome Social (Vem do Modal 1)
+                res_assinatura,  # Assinatura (Vem do Modal 2)
                 criar_campo_resultado("Arcano Cabalística", val_arcano_pessoal)
             ])
 
@@ -448,13 +452,192 @@ def main(page: ft.Page):
             actions_alignment="end"
         )
         page.open(dlg_modal)
+        
+    def abrir_modal_assinatura(e):
+        nome_base = res_nome_social.value
+        
+        if not nome_base or nome_base == "":
+            page.snack_bar = ft.SnackBar(ft.Text("Por favor, crie/salve um Nome Social primeiro!"))
+            page.snack_bar.open = True
+            page.update()
+            return
+
+        expressao_alvo = calcular_expressao(nome_base)
+        container_resultado = ft.Column()
+        
+        txt_manual = ft.TextField(
+            label="Digite a Assinatura (3-5 letras)", 
+            text_align="center", text_size=20, 
+            color="white", border_color=COLORS["blue_highlight"]
+        )
+        
+        # --- FUNÇÃO DE SALVAR ASSINATURA (NOVA) ---
+        def salvar_assinatura_click(assinatura_escolhida):
+            res_assinatura.value = assinatura_escolhida
+            res_assinatura.update()
+            
+            page.snack_bar = ft.SnackBar(ft.Text(f"Assinatura '{assinatura_escolhida}' selecionada!"))
+            page.snack_bar.open = True
+            page.update()
+            
+            page.close(dlg_assinatura)
+        
+        def renderizar_resultado(analise):
+            container_resultado.controls.clear()
+            
+            if not analise: 
+                container_resultado.update()
+                return
+
+            linha_checks = ft.Row(wrap=True, controls=[
+                criar_chip_validacao("Tamanho (3-5)", analise['check']['tamanho']),
+                criar_chip_validacao("Expressão", analise['check']['expressao'], f"{analise['expressao_atual']} (Alvo: {analise['expressao_alvo']})"),
+                criar_chip_validacao("Sem Arcanos Neg.", analise['check']['sem_arcanos']),
+                criar_chip_validacao("Sem Sequências", analise['check']['sem_sequencias'])
+            ])
+
+            # Piramide Visual (Recriada para fundo escuro)
+            linhas_visuais = []
+            for r_idx, linha in enumerate(analise['piramide']):
+                itens_linha = []
+                tipo = linha['tipo']
+                lista_valores = linha['dados']
+                for c_idx, valor in enumerate(lista_valores):
+                    chave_coord = f"{r_idx}_{c_idx}"
+                    eh_negativo = chave_coord in analise['destaques'] 
+                    if eh_negativo:
+                        bg, color = "#d32f2f", "white"
+                    elif tipo == 'letras':
+                        bg, color = "#e3f2fd", COLORS["btn_blue"]
+                    else:
+                        bg, color = "transparent", "white"
+                    box = ft.Container(content=ft.Text(str(valor), color=color, weight="bold", size=14), width=30, height=30, alignment=ft.alignment.center, bgcolor=bg, border_radius=4, border=ft.border.all(1, bg if (eh_negativo or tipo=='letras') else "#555555"))
+                    itens_linha.append(box)
+                linhas_visuais.append(ft.Row(controls=itens_linha, alignment=ft.MainAxisAlignment.CENTER, spacing=2))
+
+            piramide_visual = ft.Column(controls=linhas_visuais, horizontal_alignment=ft.CrossAxisAlignment.CENTER)
+
+            status_cor = "green" if analise['aprovada'] else "#d32f2f"
+            status_texto = "ASSINATURA PODEROSA!" if analise['aprovada'] else "PRECISA DE AJUSTES"
+            
+            card_status = ft.Container(
+                bgcolor=status_cor, padding=10, border_radius=5, width=float("inf"),
+                content=ft.Text(status_texto, color="white", weight="bold", text_align="center")
+            )
+            
+            # --- BOTÃO DE ESCOLHER ASSINATURA (SE APROVADA) ---
+            btn_escolher = ft.Container()
+            if analise['aprovada']:
+                btn_escolher = ft.Container(
+                    alignment=ft.alignment.center,
+                    margin=ft.margin.only(top=10),
+                    content=ft.ElevatedButton(
+                        "USAR ESTA ASSINATURA",
+                        icon="check",
+                        bgcolor="green",
+                        color="white",
+                        on_click=lambda e: salvar_assinatura_click(analise['assinatura'])
+                    )
+                )
+
+            container_resultado.controls.extend([
+                ft.Divider(),
+                linha_checks,
+                ft.Container(height=10),
+                piramide_visual,
+                ft.Container(height=10),
+                card_status,
+                btn_escolher # Botão adicionado
+            ])
+            container_resultado.update()
+
+        def on_change_manual(e):
+            texto = txt_manual.value.upper()
+            if not texto:
+                container_resultado.controls.clear()
+                container_resultado.update()
+                return
+            resultado = analisar_assinatura(texto, expressao_alvo)
+            renderizar_resultado(resultado)
+
+        txt_manual.on_change = on_change_manual
+
+        lv_sugestoes = ft.ListView(expand=True, spacing=10, height=200)
+        btn_gerar = ft.ElevatedButton("Gerar Sugestões Automáticas", icon="auto_fix_high", bgcolor=COLORS["btn_blue"], color="white")
+
+        def gerar_click(e):
+            btn_gerar.disabled = True
+            btn_gerar.text = "Calculando..."
+            btn_gerar.update()
+            
+            sugestoes = gerar_assinaturas_automaticas(nome_base, expressao_alvo)
+            lv_sugestoes.controls.clear()
+            
+            if not sugestoes:
+                lv_sugestoes.controls.append(ft.Text("Nenhuma combinação encontrada.", color="#ef9a9a"))
+            else:
+                for sug in sugestoes:
+                    lv_sugestoes.controls.append(
+                        ft.Container(
+                            padding=10, border=ft.border.all(1, "#555555"), border_radius=5, bgcolor="#424242",
+                            on_click=lambda e, s=sug: renderizar_resultado(s),
+                            content=ft.Row([
+                                ft.Text(sug['assinatura'], weight="bold", size=16, color="white"),
+                                ft.Icon("check_circle", color="green", size=16),
+                                ft.Text("Compatível", color="green", size=12)
+                            ], alignment="spaceBetween")
+                        )
+                    )
+            
+            btn_gerar.disabled = False
+            btn_gerar.text = "Gerar Sugestões Automáticas"
+            btn_gerar.update()
+            lv_sugestoes.update()
+
+        btn_gerar.on_click = gerar_click
+
+        tabs = ft.Tabs(
+            selected_index=0, animation_duration=300,
+            tabs=[
+                ft.Tab(
+                    text="Automático", icon="auto_fix_high", 
+                    content=ft.Container(padding=20, content=ft.Column([
+                        ft.Text(f"Gerar assinaturas com Expressão {expressao_alvo} baseadas em '{nome_base}'", size=12, color="grey"), 
+                        btn_gerar, 
+                        ft.Divider(), 
+                        ft.Text("Clique em uma sugestão para ver a pirâmide:", size=12, color="white"), 
+                        lv_sugestoes
+                    ]))
+                ),
+                ft.Tab(
+                    text="Manual", icon="edit", 
+                    content=ft.Container(padding=20, content=ft.Column([
+                        txt_manual, 
+                        ft.Text(f"Meta: Expressão {expressao_alvo}", color=COLORS["btn_blue"], weight="bold", text_align="center")
+                    ]))
+                ),
+            ], expand=1
+        )
+
+        dlg_assinatura = ft.AlertDialog(
+            title=ft.Text("Assinatura de Poder", color="white"), bgcolor="#333333",
+            content=ft.Container(
+                width=900, height=600, padding=10, 
+                content=ft.Row([
+                    ft.Container(content=tabs, expand=1, border=ft.border.only(right=ft.BorderSide(1, "#555555"))), 
+                    ft.Container(content=ft.Column([container_resultado], scroll="auto"), expand=1, padding=10)
+                ])
+            ),
+            actions=[ft.TextButton("FECHAR", on_click=lambda e: page.close(dlg_assinatura), style=ft.ButtonStyle(color="grey"))]
+        )
+        page.open(dlg_assinatura)
 
     # --- SIDEBAR (CORRIGIDO) ---
+    # --- SIDEBAR ---
     def create_menu_item(icon_name, text, func_click=None):
         return ft.Container(
             content=ft.Row(
                 controls=[
-                    # CORREÇÃO AQUI: Usando COLORS[...]
                     ft.Icon(name=icon_name, color=COLORS["text_white"], size=18), 
                     ft.Text(value=text, color=COLORS["text_white"], size=14, weight="w400")
                 ], 
@@ -466,15 +649,14 @@ def main(page: ft.Page):
             border_radius=ft.border_radius.all(5)
         )
 
-    # CORREÇÃO AQUI TAMBÉM:
     sidebar = ft.Container(
         width=260, bgcolor=COLORS["sidebar_bg"], 
         content=ft.Column(controls=[
             ft.Container(padding=ft.padding.symmetric(vertical=30), alignment=ft.alignment.center, content=ft.Column(horizontal_alignment="center", spacing=5, controls=[ft.Icon(name="psychology", color=COLORS["btn_blue"], size=40), ft.Text("Numeris", color=COLORS["btn_blue"], size=20, weight="bold")])),
             ft.Divider(color="#333333", thickness=1), ft.Container(height=10),
             create_menu_item("add", "Calcular Mapa", func_click=abrir_modal_mapa),
-            create_menu_item("person_add", "Criar Nome Social", func_click=abrir_modal_nome_social), 
-            create_menu_item("edit", "Assinatura do Poder"), 
+            create_menu_item("person_add", "Criar Nome Social", func_click=abrir_modal_nome_social), # CONECTADO!
+            create_menu_item("edit", "Assinatura do Poder", func_click=abrir_modal_assinatura), # CONECTADO!
             create_menu_item("picture_as_pdf", "Gerar PDF"),
             ft.Container(expand=True), ft.Divider(color="#333333", thickness=1),
             ft.Container(padding=20, content=ft.Row(controls=[ft.Icon(name="wb_sunny_outlined", color=COLORS["text_white"], size=20), ft.Text("Modo Claro", color=COLORS["text_white"], size=14)]))
